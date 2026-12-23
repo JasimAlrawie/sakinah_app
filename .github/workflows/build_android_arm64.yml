@@ -1,0 +1,72 @@
+name: Build Android APK (arm64)
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android-arm64:
+    name: Analyze, Test & Build arm64 APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Ensure Android Gradle wrapper files
+        run: |
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "Generating Gradle wrapper files via temporary Flutter template..."
+            TMP_DIR=$(mktemp -d)
+            flutter create --platforms=android --org com.sakinah "$TMP_DIR/tpl" > /dev/null
+            mkdir -p android/gradle/wrapper
+            cp "$TMP_DIR/tpl/android/gradlew" android/gradlew
+            cp "$TMP_DIR/tpl/android/gradlew.bat" android/gradlew.bat
+            cp "$TMP_DIR/tpl/android/gradle/wrapper/gradle-wrapper.jar" android/gradle/wrapper/gradle-wrapper.jar
+            cp "$TMP_DIR/tpl/android/gradle/wrapper/gradle-wrapper.properties" android/gradle/wrapper/gradle-wrapper.properties
+            chmod +x android/gradlew
+            rm -rf "$TMP_DIR"
+          fi
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze code
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run unit tests
+        run: flutter test
+
+      - name: Build Android release APK (arm64-v8a)
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Rename APK artifact
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/sakinah-arm64-v8a-release.apk
+          ls -lh build/app/outputs/flutter-apk/
+
+      - name: Upload arm64 APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sakinah-android-arm64-apk
+          path: build/app/outputs/flutter-apk/sakinah-arm64-v8a-release.apk
+          if-no-files-found: error
+          retention-days: 30
